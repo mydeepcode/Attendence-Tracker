@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee Break Monitor</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--blue:#2563eb;--ink:#0f172a;--mute:#64748b;--line:#e2e8f0;--soft:#f8fafc;--green:#15803d;--red:#dc2626}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;font-size:14px}
+aside{position:fixed;inset:0 auto 0 0;width:220px;background:var(--soft);border-right:1px solid var(--line);padding:20px 12px;z-index:5;transition:transform .2s}
+.brand{font-size:17px;font-weight:700;color:var(--blue);padding:0 10px 20px}
+nav a{display:flex;gap:10px;align-items:center;padding:10px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:500;margin-bottom:4px}
+nav a:hover{background:#eef2ff}
+nav a.on{background:var(--blue);color:#fff}
+nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main{margin-left:220px;padding:24px;min-width:0}
+header{display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+h1{font-size:22px;margin-right:auto}
+h2{font-size:16px;margin-bottom:10px}
+.muted{color:var(--mute)}
+#menu{display:none}
+button,.input{font:inherit;border-radius:8px;border:1px solid var(--line);background:#fff;padding:8px 12px;color:var(--ink)}
+button{cursor:pointer;font-weight:500;transition:filter .15s}
+button:hover:not(:disabled){filter:brightness(.94)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.danger{color:var(--red);border-color:#fecaca}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:20px}
+.card{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card b{display:block;font-size:26px;margin-top:6px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-size:12px;color:var(--mute);text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+tr.over td{background:#fef2f2}
+.bad{color:var(--red);font-weight:600}
+.times{font-size:12px;font-weight:400;color:var(--mute);margin-top:3px;line-height:1.5}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.Available{background:#dcfce7;color:#166534}
+.OnBreak{background:#dbeafe;color:#1e40af}
+.Completed{background:#e5e7eb;color:#374151}
+.Exceeded{background:#fee2e2;color:#991b1b}
+.breaks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+.timer{font-size:36px;font-weight:700;font-variant-numeric:tabular-nums;margin:10px 0}
+.card.live{border-color:var(--blue);background:#eff6ff}
+.card.over{border-color:var(--red);background:#fef2f2}
+.actions{display:flex;gap:8px;margin-top:12px}
+.actions button{flex:1}
+.bar{height:12px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;background:var(--blue)}
+.bar i.over{background:var(--red)}
+.alert{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.note{background:#eff6ff;border:1px solid #bfdbfe;padding:12px 14px;border-radius:8px;margin-bottom:12px;line-height:1.5}
+dialog{margin:auto;border:0;border-radius:12px;padding:22px;width:min(380px,92vw);box-shadow:0 20px 50px #0004}
+dialog::backdrop{background:#0f172a80}
+dialog label{display:block;font-weight:500;margin-bottom:12px}
+dialog .input{width:100%;margin-top:4px}
+section{display:none}
+section.on{display:block}
+@media(max-width:800px){
+ aside{transform:translateX(-100%)}
+ body.open aside{transform:none;box-shadow:0 0 40px #0004}
+ main{margin-left:0;padding:16px}
+ #menu{display:block}
+ .cards{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">⏱ BreakMonitor</div>
+  <nav id="nav"></nav>
+</aside>
+<main>
+  <header>
+    <button id="menu" aria-label="Menu">☰</button>
+    <h1 id="title"></h1>
+    <span class="muted" id="clock"></span>
+  </header>
+
+  <section id="v-dashboard">
+    <div class="cards" id="cards"></div>
+    <div class="toolbar">
+      <button class="primary" data-act="add">+ Add Employee</button>
+      <button data-act="csvToday">Export Today (CSV)</button>
+      <button class="danger" data-act="reset">Reset Today</button>
+    </div>
+    <div id="monitor"></div>
+  </section>
+
+  <section id="v-employees">
+    <div class="toolbar">
+      <button class="primary" data-act="add">+ Add Employee</button>
+      <input class="input" id="search" placeholder="Search name, ID, department" aria-label="Search">
+    </div>
+    <div id="empList"></div>
+  </section>
+
+  <section id="v-breaks">
+    <div class="toolbar">
+      <label for="pick">Employee</label>
+      <select class="input" id="pick"></select>
+    </div>
+    <div id="panel"></div>
+  </section>
+
+  <section id="v-reports">
+    <div class="toolbar">
+      <label for="date">Date</label>
+      <input class="input" type="date" id="date">
+      <button class="primary" data-act="csvReport">Download CSV</button>
+    </div>
+    <div id="report"></div>
+  </section>
+
+  <section id="v-settings">
+    <div class="note">
+      <b>Data is stored only in this browser on this device.</b> It does not sync to other computers, phones or browsers.
+      Clearing browser data erases it, so download CSV reports regularly.
+      There is no login: anyone using this browser can access admin actions.
+    </div>
+    <div class="toolbar">
+      <button data-act="demo">Remove Demo Data</button>
+      <button class="danger" data-act="reset">Reset Today</button>
+    </div>
+    <p class="muted">A new day starts automatically at midnight and earlier days are kept. "Reset Today" only erases today's break records.</p>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form id="form">
+    <h2 id="dlgTitle"></h2>
+    <label>Employee ID<input class="input" id="fCode" required maxlength="20"></label>
+    <label>Name<input class="input" id="fName" required maxlength="60"></label>
+    <label>Department<input class="input" id="fDept" required maxlength="40"></label>
+    <div class="actions">
+      <button type="button" data-act="close">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const BREAKS = [
+  {key:"first",  name:"First Short Break",  col:"First Break",  min:10},
+  {key:"lunch",  name:"Lunch Break",        col:"Lunch Break",  min:40},
+  {key:"second", name:"Second Short Break", col:"Second Break", min:10}
+];
+const DAILY_MS = 60 * 60000;
+
+/* ---------- Data layer: replace Store to move to a cloud database ---------- */
+const Store = {
+  KEY: "breakMonitor.v1",
+  load() {
+    const raw = localStorage.getItem(this.KEY);
+    if (raw) {
+      try { return JSON.parse(raw); }
+      catch (e) { localStorage.setItem(this.KEY + ".corrupt", raw); }
+    }
+    const demo = [["EMP001","Aarav Sharma","Engineering"],["EMP002","Priya Das","Human Resources"],
+      ["EMP003","Rohan Mehta","Sales"],["EMP004","Sneha Roy","Support"],["EMP005","Imran Khan","Finance"]];
+    const data = {
+      employees: demo.map(([code,name,dept], i) => ({uid:"demo"+i, code, name, dept, demo:true})),
+      records: {}   // records[date][uid] = {code,name,dept,breaks:{key:{start,end,duration}}}
+    };
+    this.save(data);
+    return data;
+  },
+  save(data) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(data)); }
+    catch (e) { alert("Could not save data. Browser storage is full or blocked."); }
+  }
+};
+
+let db = Store.load();
+let view = "dashboard", selected = null, editing = null;
+
+/* ---------- Helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const fmt = ms => { const s = Math.floor(Math.max(0, ms) / 1000); return `${pad(Math.floor(s/60))}:${pad(s%60)}`; };
+const timeOf = t => t ? new Date(t).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"}) : "—";
+const elapsed = b => b ? Math.max(0, (b.end || Date.now()) - b.start) : 0;
+const remainingText = ms => ms >= 0 ? fmt(ms) : "Over by " + fmt(-ms);
+
+/* An unfinished break from an earlier date (e.g. past midnight) */
+function findActive(uid) {
+  for (const date of Object.keys(db.records)) {
+    const breaks = db.records[date][uid]?.breaks || {};
+    for (const key in breaks) if (!breaks[key].end) return {date, key, b:breaks[key]};
+  }
+  return null;
+}
+
+function summary(uid, date = dayKey()) {
+  const breaks = db.records[date]?.[uid]?.breaks || {};
+  const total = BREAKS.reduce((sum, t) => sum + elapsed(breaks[t.key]), 0);
+  const active = BREAKS.find(t => breaks[t.key] && !breaks[t.key].end);
+  const overBreaks = BREAKS.filter(t => elapsed(breaks[t.key]) > t.min * 60000);
+  const done = BREAKS.every(t => breaks[t.key]?.end);
+  const open = date === dayKey() ? findActive(uid) : null;
+  const status = total > DAILY_MS ? "Exceeded" : (active || open) ? "On Break" : done ? "Completed" : "Available";
+  return {breaks, total, active, open, overBreaks, status, onBreak: !!(active || open)};
+}
+
+const badge = s => `<span class="badge ${s.replace(" ","")}">${s}</span>`;
+const table = (heads, rows, empty) => rows.length
+  ? `<div class="tablewrap"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+  : `<div class="card muted">${empty}</div>`;
+
+function breakCell(s, t) {
+  const b = s.breaks[t.key];
+  if (!b) return "<td>—</td>";
+  const over = elapsed(b) > t.min * 60000;
+  return `<td class="${over ? "bad" : ""}">${fmt(elapsed(b))}${b.end ? "" : " ●"}${over ? " ⚠" : ""}<div class="times">Out ${timeOf(b.start)}<br>Back ${b.end ? timeOf(b.end) : "not yet"}</div></td>`;
+}
+
+/* Update only what changed, so buttons stay clickable while timers tick */
+function morph(el, html) {
+  const next = el.cloneNode(false);
+  next.innerHTML = html;
+  (function patch(a, b) {
+    const x = [...a.childNodes], y = [...b.childNodes];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if (!y[i]) x[i].remove();
+      else if (!x[i]) a.appendChild(y[i]);
+      else if (x[i].nodeName !== y[i].nodeName) x[i].replaceWith(y[i]);
+      else if (x[i].nodeType === 3) { if (x[i].data !== y[i].data) x[i].data = y[i].data; }
+      else if (x[i].nodeType === 1) {
+        [...x[i].attributes].forEach(at => { if (!y[i].hasAttribute(at.name)) x[i].removeAttribute(at.name); });
+        [...y[i].attributes].forEach(at => { if (x[i].getAttribute(at.name) !== at.value) x[i].setAttribute(at.name, at.value); });
+        patch(x[i], y[i]);
+      }
+    }
+  })(el, next);
+}
+
+/* ---------- Views ---------- */
+function renderDashboard() {
+  const list = db.employees.map(e => ({e, s:summary(e.uid)}));
+  const count = f => list.filter(f).length;
+  const used = list.reduce((a, x) => a + x.s.total, 0);
+  morph($("cards"), [
+    ["Total Employees", list.length],
+    ["Currently on Break", count(x => x.s.onBreak)],
+    ["Available Employees", count(x => x.s.status === "Available")],
+    ["Break Limit Exceeded", count(x => x.s.status === "Exceeded")],
+    ["Total Break Minutes Used", Math.floor(used / 60000)]
+  ].map(([l, v]) => `<div class="card"><span class="muted">${l}</span><b>${v}</b></div>`).join(""));
+
+  const rows = list.map(({e, s}) => `<tr class="${s.status === "Exceeded" ? "over" : ""}">
+    <td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td>
+    ${BREAKS.map(t => breakCell(s, t)).join("")}
+    <td>${fmt(s.total)}</td>
+    <td class="${s.total > DAILY_MS ? "bad" : ""}">${remainingText(DAILY_MS - s.total)}</td>
+    <td>${badge(s.status)}</td>
+    <td><button data-act="open" data-id="${e.uid}">Open Panel</button></td></tr>`);
+  morph($("monitor"), table(["Employee ID","Employee Name","Department",...BREAKS.map(t => t.col),"Total Used","Remaining Time","Current Status","Action"],
+    rows, "No employees yet. Add one to start."));
+}
+
+function renderEmployees() {
+  const q = $("search").value.trim().toLowerCase();
+  const rows = db.employees.filter(e => `${e.code} ${e.name} ${e.dept}`.toLowerCase().includes(q)).map(e => `<tr>
+    <td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td><td>${badge(summary(e.uid).status)}</td>
+    <td><button data-act="open" data-id="${e.uid}">Open Panel</button>
+    <button data-act="edit" data-id="${e.uid}">Edit</button>
+    <button class="danger" data-act="del" data-id="${e.uid}">Delete</button></td></tr>`);
+  morph($("empList"), table(["Employee ID","Name","Department","Status","Actions"], rows, "No employees found."));
+}
+
+function renderPanel() {
+  if (!db.employees.some(e => e.uid === selected)) selected = db.employees[0]?.uid || null;
+  const options = db.employees.map(e => `<option value="${e.uid}">${esc(e.code)} – ${esc(e.name)}</option>`).join("");
+  if ($("pick").dataset.html !== options) { $("pick").innerHTML = options; $("pick").dataset.html = options; }
+  $("pick").value = selected || "";
+  const e = db.employees.find(x => x.uid === selected);
+  if (!e) return morph($("panel"), `<div class="card muted">Add an employee first.</div>`);
+
+  const s = summary(e.uid);
+  const carried = s.open && s.open.date !== dayKey() ? s.open : null;
+  let warnings = "";
+  if (carried) warnings += `<div class="alert">⚠ ${BREAKS.find(t => t.key === carried.key).name} from ${carried.date} is still running (${fmt(elapsed(carried.b))}).
+    <button data-act="end" data-key="${carried.key}">End it now</button></div>`;
+  s.overBreaks.forEach(t => warnings += `<div class="alert">⚠ ${t.name} exceeded ${t.min} minutes by ${fmt(elapsed(s.breaks[t.key]) - t.min*60000)}.</div>`);
+  if (s.total > DAILY_MS) warnings += `<div class="alert">⚠ Daily limit of 60 minutes exceeded by ${fmt(s.total - DAILY_MS)}.</div>`;
+
+  const cards = BREAKS.map(t => {
+    const b = s.breaks[t.key], ms = elapsed(b), over = ms > t.min * 60000;
+    const state = !b ? "Not started" : b.end ? "Completed" : "In progress";
+    return `<div class="card ${over ? "over" : b && !b.end ? "live" : ""}">
+      <h2>${t.name}</h2><span class="muted">Allowed: ${t.min} Minutes · ${state}</span>
+      <div class="timer ${over ? "bad" : ""}">${fmt(ms)}</div>
+      <div class="${over ? "bad" : "muted"}">${over ? "Over by " + fmt(ms - t.min*60000) : fmt(t.min*60000 - ms) + " left"}</div>
+      <div class="times">Out: ${timeOf(b?.start)} · Back: ${timeOf(b?.end)}</div>
+      <div class="actions">
+        <button class="primary" data-act="start" data-key="${t.key}" ${b || s.onBreak ? "disabled" : ""}>Start Break</button>
+        <button data-act="end" data-key="${t.key}" ${b && !b.end ? "" : "disabled"}>End Break</button>
+      </div></div>`;
+  }).join("");
+
+  const history = BREAKS.filter(t => s.breaks[t.key]).map(t => {
+    const b = s.breaks[t.key];
+    return `<tr><td>${t.name}</td><td>${timeOf(b.start)}</td><td>${b.end ? timeOf(b.end) : "Running"}</td><td>${fmt(elapsed(b))}</td></tr>`;
+  });
+
+  morph($("panel"), `<h2>${esc(e.name)} (${esc(e.code)}) ${badge(s.status)}</h2>
+    <p class="muted">${esc(e.dept)} · Total Break Allowance: 60 Minutes</p>
+    <div class="breaks">${cards}</div>${warnings}
+    <div class="card"><div class="toolbar" style="justify-content:space-between;margin:0">
+      <span>Total Break Used: <strong>${fmt(s.total)}</strong></span>
+      <span>Remaining Break Time: <strong class="${s.total > DAILY_MS ? "bad" : ""}">${remainingText(DAILY_MS - s.total)}</strong></span></div>
+      <div class="bar"><i class="${s.total > DAILY_MS ? "over" : ""}" style="width:${Math.min(100, s.total/DAILY_MS*100)}%"></i></div></div>
+    <h2 style="margin-top:18px">Today's History</h2>
+    ${table(["Break","Break Taken At","Back to Work At","Duration"], history, "No breaks taken today.")}`);
+}
+
+/* Current employees plus deleted ones who have records on that date */
+function reportRows(date) {
+  const records = db.records[date] || {};
+  const people = [...db.employees];
+  for (const uid in records) if (!people.some(e => e.uid === uid)) people.push({uid, ...records[uid]});
+  return people.map(p => ({e: records[p.uid] || p, s: summary(p.uid, date)}));
+}
+
+function renderReport() {
+  const date = $("date").value || dayKey();
+  const list = reportRows(date);
+  const total = list.reduce((a, x) => a + x.s.total, 0);
+  const over = list.filter(x => x.s.total > DAILY_MS).length;
+  const rows = list.map(({e, s}) => `<tr class="${s.total > DAILY_MS ? "over" : ""}">
+    <td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td>
+    ${BREAKS.map(t => breakCell(s, t)).join("")}<td>${fmt(s.total)}</td>
+    <td>${s.total > DAILY_MS ? '<span class="badge Exceeded">Over 60 min</span>' : s.overBreaks.length ? '<span class="bad">Single break over</span>' : "Within limit"}</td></tr>`);
+  morph($("report"), `<p style="margin-bottom:10px">Total break time: <strong>${fmt(total)}</strong> (min:sec) · Employees over 60 minutes: <strong>${over}</strong></p>` +
+    table(["Employee ID","Name","Department",...BREAKS.map(t => t.col),"Total","Result"], rows, "No records for this date."));
+}
+
+const VIEWS = {
+  dashboard: ["Dashboard", renderDashboard, "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"],
+  employees: ["Employees", renderEmployees, "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"],
+  breaks:    ["Break Monitoring", renderPanel, "M12 22a9 9 0 100-18 9 9 0 000 18zM12 9v4l3 2M9 1h6"],
+  reports:   ["Reports", renderReport, "M4 21V10M12 21V3M20 21v-7"],
+  settings:  ["Settings", () => {}, "M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M8 16v4"]
+};
+
+function render() {
+  $("clock").textContent = new Date().toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  VIEWS[view][1]();
+}
+
+function route() {
+  const [name, id] = location.hash.slice(1).split("/");
+  view = VIEWS[name] ? name : "dashboard";
+  if (id) selected = id;
+  $("title").textContent = VIEWS[view][0];
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "v-" + view));
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.hash === "#" + view));
+  document.body.classList.remove("open");
+  render();
+}
+
+/* ---------- CSV ---------- */
+function downloadCSV(date) {
+  const cell = v => {
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s) && isNaN(s)) s = "'" + s;   // block spreadsheet formula injection
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const mins = ms => (ms / 60000).toFixed(2);
+  const head = ["Date","Employee ID","Name","Department"];
+  BREAKS.forEach(t => head.push(`${t.col} Start`, `${t.col} End`, `${t.col} (min)`));
+  head.push("Total (min)", "Remaining (min)", "Exceeded 60 min", "Breaks Over Limit");
+  const lines = [head, ...reportRows(date).map(({e, s}) => {
+    const row = [date, e.code, e.name, e.dept];
+    BREAKS.forEach(t => {
+      const b = s.breaks[t.key];
+      row.push(b ? timeOf(b.start) : "", b ? (b.end ? timeOf(b.end) : "Running") : "", mins(elapsed(b)));
+    });
+    row.push(mins(s.total), mins(DAILY_MS - s.total), s.total > DAILY_MS ? "Yes" : "No", s.overBreaks.map(t => t.col).join("; "));
+    return row;
+  })];
+  const blob = new Blob(["\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `break-report-${date}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- Actions ---------- */
+function commit() { Store.save(db); render(); }
+function finish(b) { b.end = Date.now(); b.duration = b.end - b.start; }
+
+function openForm(e) {
+  editing = e?.uid || null;
+  $("dlgTitle").textContent = e ? "Edit Employee" : "Add Employee";
+  $("fCode").value = e?.code || "";
+  $("fName").value = e?.name || "";
+  $("fDept").value = e?.dept || "";
+  $("dlg").showModal();
+}
+
+const ACTIONS = {
+  add: () => openForm(),
+  close: () => $("dlg").close(),
+  edit: id => openForm(db.employees.find(e => e.uid === id)),
+  open: id => { location.hash = "breaks/" + id; },
+  del: id => {
+    const e = db.employees.find(x => x.uid === id);
+    if (!e || !confirm(`Delete ${e.name}? Any running break will be ended. Past records stay in Reports.`)) return;
+    const open = findActive(id);
+    if (open) finish(open.b);
+    db.employees = db.employees.filter(x => x.uid !== id);
+    commit();
+  },
+  start: (_, key) => {
+    if (!selected || findActive(selected)) return;
+    const e = db.employees.find(x => x.uid === selected);
+    const day = db.records[dayKey()] ||= {};
+    const rec = day[selected] ||= {code:e.code, name:e.name, dept:e.dept, breaks:{}};
+    if (rec.breaks[key]) return;
+    rec.breaks[key] = {start:Date.now(), end:null, duration:null};
+    commit();
+  },
+  end: (_, key) => {
+    const open = findActive(selected);
+    if (!open || open.key !== key) return;
+    finish(open.b);
+    commit();
+  },
+  reset: () => {
+    if (!confirm("Erase ALL of today's break records, including running breaks? Download the CSV first if you need it. Previous days are kept.")) return;
+    delete db.records[dayKey()];
+    commit();
+  },
+  demo: () => {
+    const ids = db.employees.filter(e => e.demo).map(e => e.uid);
+    for (const day of Object.values(db.records)) for (const uid in day) if (uid.startsWith("demo") && !ids.includes(uid)) ids.push(uid);
+    if (!ids.length) return alert("There is no demo data to remove.");
+    if (!confirm("Remove the demo employees and all their records?")) return;
+    db.employees = db.employees.filter(e => !e.demo);
+    for (const date in db.records) {
+      ids.forEach(id => delete db.records[date][id]);
+      if (!Object.keys(db.records[date]).length) delete db.records[date];
+    }
+    commit();
+  },
+  csvToday: () => downloadCSV(dayKey()),
+  csvReport: () => downloadCSV($("date").value || dayKey())
+};
+
+document.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  db = Store.load();   // pick up changes made in other tabs
+  ACTIONS[el.dataset.act](el.dataset.id, el.dataset.key);
+});
+
+$("form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const code = $("fCode").value.trim(), name = $("fName").value.trim(), dept = $("fDept").value.trim();
+  if (!code || !name || !dept) return alert("Please fill in all fields.");
+  db = Store.load();
+  if (db.employees.some(e => e.uid !== editing && e.code.toLowerCase() === code.toLowerCase()))
+    return alert("That Employee ID already exists.");
+  if (editing) {
+    const e = db.employees.find(x => x.uid === editing);
+    if (e) {
+      Object.assign(e, {code, name, dept, demo:false});
+      if (e.uid.startsWith("demo")) {   // an edited demo employee becomes a real one
+        const uid = "e" + Date.now().toString(36);
+        for (const day of Object.values(db.records)) if (day[e.uid]) { day[uid] = day[e.uid]; delete day[e.uid]; }
+        if (selected === e.uid) selected = uid;
+        e.uid = uid;
+      }
+      const today = db.records[dayKey()]?.[e.uid];
+      if (today) Object.assign(today, {code, name, dept});
+    }
+  } else {
+    db.employees.push({uid:"e" + Date.now().toString(36), code, name, dept});
+  }
+  $("dlg").close();
+  commit();
+});
+
+$("pick").addEventListener("change", ev => { location.hash = "breaks/" + ev.target.value; });
+$("search").addEventListener("input", render);
+$("date").addEventListener("change", render);
+$("menu").addEventListener("click", ev => { ev.stopPropagation(); document.body.classList.toggle("open"); });
+document.querySelector("main").addEventListener("click", () => document.body.classList.remove("open"));
+window.addEventListener("hashchange", route);
+window.addEventListener("storage", () => { db = Store.load(); render(); });
+
+$("nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}"><svg viewBox="0 0 24 24"><path d="${v[2]}"/></svg>${v[0]}</a>`).join("");
+$("date").value = dayKey();
+route();
+setInterval(render, 1000);
+</script>
+</body>
+</html>
