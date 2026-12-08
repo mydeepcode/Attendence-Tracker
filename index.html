@@ -74,6 +74,7 @@ section.on{display:block}
 <aside>
   <div class="brand">⏱ BreakMonitor</div>
   <nav id="nav"></nav>
+  <button id="lockBtn" data-act="lock" style="width:100%;margin-top:16px"></button>
 </aside>
 <main>
   <header>
@@ -121,9 +122,11 @@ section.on{display:block}
     <div class="note">
       <b>Data is stored only in this browser on this device.</b> It does not sync to other computers, phones or browsers.
       Clearing browser data erases it, so download CSV reports regularly.
-      There is no login: anyone using this browser can access admin actions.
+      The Admin PIN hides admin screens from normal use, but it is not strong security: someone with technical knowledge can bypass it.
+      Admin locks on page refresh or after 3 minutes without activity.
     </div>
     <div class="toolbar">
+      <button data-act="changePin">Change Admin PIN</button>
       <button data-act="demo">Remove Demo Data</button>
       <button class="danger" data-act="reset">Reset Today</button>
     </div>
@@ -140,6 +143,19 @@ section.on{display:block}
     <div class="actions">
       <button type="button" data-act="close">Cancel</button>
       <button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pinDlg">
+  <form id="pinForm">
+    <h2 id="pinTitle"></h2>
+    <label>PIN (4 to 8 digits)<input class="input" id="pin1" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="off"></label>
+    <label id="pin2Row">Confirm PIN<input class="input" id="pin2" type="password" inputmode="numeric" autocomplete="off"></label>
+    <p class="bad" id="pinError" style="margin-bottom:8px"></p>
+    <div class="actions">
+      <button type="button" data-act="closePin">Cancel</button>
+      <button class="primary">OK</button>
     </div>
   </form>
 </dialog>
@@ -178,7 +194,30 @@ const Store = {
 };
 
 let db = Store.load();
-let view = "dashboard", selected = null, editing = null;
+let view = "breaks", selected = null, editing = null;
+
+/* ---------- Admin lock (hides admin screens; not real security) ---------- */
+const PIN_KEY = "breakMonitor.pin", IDLE_MS = 3 * 60000;
+const ADMIN_ONLY_ACTIONS = ["add","edit","del","open","reset","demo","csvToday","csvReport","changePin"];
+let admin = false, settingPin = false, lastActive = Date.now();
+const hashPin = pin => String([..."bm:" + pin].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261));
+
+function askPin(setup) {
+  settingPin = setup;
+  $("pinForm").reset();
+  $("pinError").textContent = "";
+  $("pinTitle").textContent = setup ? "Create Admin PIN" : "Admin Login";
+  $("pin2Row").style.display = setup ? "" : "none";
+  $("pinDlg").showModal();
+}
+
+function lock() {
+  admin = false;
+  $("dlg").close();
+  $("pinDlg").close();
+  ["cards","monitor","empList","report"].forEach(id => $(id).innerHTML = "");
+  if (location.hash.startsWith("#breaks")) route(); else location.hash = "breaks";
+}
 
 /* ---------- Helpers ---------- */
 const $ = id => document.getElementById(id);
@@ -358,11 +397,16 @@ function render() {
 
 function route() {
   const [name, id] = location.hash.slice(1).split("/");
-  view = VIEWS[name] ? name : "dashboard";
+  view = VIEWS[name] && (admin || name === "breaks") ? name : "breaks";
+  if (!admin && name !== "breaks") history.replaceState(null, "", "#breaks");
   if (id) selected = id;
   $("title").textContent = VIEWS[view][0];
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "v-" + view));
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.hash === "#" + view));
+  document.querySelectorAll("nav a").forEach(a => {
+    a.classList.toggle("on", a.hash === "#" + view);
+    a.style.display = admin || a.hash === "#breaks" ? "" : "none";
+  });
+  $("lockBtn").textContent = admin ? "🔒 Lock Admin" : "🔑 Admin Login";
   document.body.classList.remove("open");
   render();
 }
@@ -409,6 +453,9 @@ function openForm(e) {
 }
 
 const ACTIONS = {
+  lock: () => admin ? lock() : askPin(!localStorage.getItem(PIN_KEY)),
+  closePin: () => $("pinDlg").close(),
+  changePin: () => askPin(true),
   add: () => openForm(),
   close: () => $("dlg").close(),
   edit: id => openForm(db.employees.find(e => e.uid === id)),
@@ -459,13 +506,14 @@ const ACTIONS = {
 
 document.addEventListener("click", ev => {
   const el = ev.target.closest("[data-act]");
-  if (!el || el.disabled) return;
+  if (!el || el.disabled || (!admin && ADMIN_ONLY_ACTIONS.includes(el.dataset.act))) return;
   db = Store.load();   // pick up changes made in other tabs
   ACTIONS[el.dataset.act](el.dataset.id, el.dataset.key);
 });
 
 $("form").addEventListener("submit", ev => {
   ev.preventDefault();
+  if (!admin) return;
   const code = $("fCode").value.trim(), name = $("fName").value.trim(), dept = $("fDept").value.trim();
   if (!code || !name || !dept) return alert("Please fill in all fields.");
   db = Store.load();
@@ -491,6 +539,26 @@ $("form").addEventListener("submit", ev => {
   commit();
 });
 
+$("pinForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const pin = $("pin1").value;
+  if (settingPin) {
+    if (pin !== $("pin2").value) return $("pinError").textContent = "PINs do not match.";
+    localStorage.setItem(PIN_KEY, hashPin(pin));
+  } else if (hashPin(pin) !== localStorage.getItem(PIN_KEY)) {
+    return $("pinError").textContent = "Wrong PIN.";
+  }
+  $("pinDlg").close();
+  const wasAdmin = admin;
+  admin = true;
+  lastActive = Date.now();
+  if (!wasAdmin) location.hash = "dashboard";
+});
+["pointerdown","keydown"].forEach(type => document.addEventListener(type, () => {
+  if (admin && Date.now() - lastActive > IDLE_MS) lock();
+  lastActive = Date.now();
+}, true));
+
 $("pick").addEventListener("change", ev => { location.hash = "breaks/" + ev.target.value; });
 $("search").addEventListener("input", render);
 $("date").addEventListener("change", render);
@@ -502,7 +570,7 @@ window.addEventListener("storage", () => { db = Store.load(); render(); });
 $("nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}"><svg viewBox="0 0 24 24"><path d="${v[2]}"/></svg>${v[0]}</a>`).join("");
 $("date").value = dayKey();
 route();
-setInterval(render, 1000);
+setInterval(() => admin && Date.now() - lastActive > IDLE_MS ? lock() : render(), 1000);
 </script>
 </body>
 </html>
