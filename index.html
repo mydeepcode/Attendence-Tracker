@@ -8,6 +8,7 @@
 <style>
 :root{--blue:#2563eb;--ink:#0f172a;--mute:#64748b;--line:#e2e8f0;--soft:#f8fafc;--green:#15803d;--red:#dc2626}
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;font-size:14px}
 aside{position:fixed;inset:0 auto 0 0;width:220px;background:var(--soft);border-right:1px solid var(--line);padding:20px 12px;z-index:5;transition:transform .2s}
 .brand{font-size:17px;font-weight:700;color:var(--blue);padding:0 10px 20px}
@@ -102,7 +103,17 @@ section.on{display:block}
   </section>
 
   <section id="v-breaks">
-    <div class="toolbar">
+    <form class="card" id="empLogin" style="max-width:360px;margin:24px auto" autocomplete="off">
+      <h2>Employee Login</h2>
+      <label for="loginId">Employee ID</label>
+      <input class="input" id="loginId" required style="width:100%;margin:4px 0 12px">
+      <label for="loginPin">Your PIN</label>
+      <input class="input" id="loginPin" type="password" inputmode="numeric" required style="width:100%;margin:4px 0 12px">
+      <p class="bad" id="loginError" style="margin-bottom:8px"></p>
+      <button class="primary" style="width:100%">Login</button>
+    </form>
+    <div class="toolbar" id="logoutBar"><button class="primary" data-act="logout">Logout</button><span class="muted">Log out when you finish. Your timer keeps running.</span></div>
+    <div class="toolbar" id="pickBar">
       <label for="pick">Employee</label>
       <select class="input" id="pick"></select>
     </div>
@@ -123,7 +134,8 @@ section.on{display:block}
       <b>Data is stored only in this browser on this device.</b> It does not sync to other computers, phones or browsers.
       Clearing browser data erases it, so download CSV reports regularly.
       The Admin PIN hides admin screens from normal use, but it is not strong security: someone with technical knowledge can bypass it.
-      Admin locks on page refresh or after 3 minutes without activity.
+      Admin locks on page refresh or after 3 minutes without activity. Employees are logged out after 1 minute.
+      Demo employees use PIN 1111.
     </div>
     <div class="toolbar">
       <button data-act="changePin">Change Admin PIN</button>
@@ -140,6 +152,7 @@ section.on{display:block}
     <label>Employee ID<input class="input" id="fCode" required maxlength="20"></label>
     <label>Name<input class="input" id="fName" required maxlength="60"></label>
     <label>Department<input class="input" id="fDept" required maxlength="40"></label>
+    <label>Employee PIN (4 to 8 digits)<input class="input" id="fPin" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off"></label>
     <div class="actions">
       <button type="button" data-act="close">Cancel</button>
       <button class="primary">Save</button>
@@ -199,8 +212,31 @@ let view = "breaks", selected = null, editing = null;
 /* ---------- Admin lock (hides admin screens; not real security) ---------- */
 const PIN_KEY = "breakMonitor.pin", IDLE_MS = 3 * 60000;
 const ADMIN_ONLY_ACTIONS = ["add","edit","del","open","reset","demo","csvToday","csvReport","changePin"];
+let me = null;   // uid of the logged-in employee
+const EMP_IDLE_MS = 60000, DEMO_PIN = "1111";
+const empHash = e => e.pin || (e.demo ? hashPin(DEMO_PIN) : null);
 let admin = false, settingPin = false, lastActive = Date.now();
 const hashPin = pin => String([..."bm:" + pin].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261));
+
+function clearScreens() {
+  ["cards","monitor","empList","report","panel","pick"].forEach(id => $(id).innerHTML = "");
+  delete $("pick").dataset.html;
+  $("empLogin").reset();
+  $("loginError").textContent = "";
+}
+
+function logout() {
+  me = selected = null;
+  clearScreens();
+  if (location.hash !== "#breaks") history.replaceState(null, "", "#breaks");
+  route();
+}
+
+function checkIdle() {
+  const idle = Date.now() - lastActive;
+  if (admin && idle > IDLE_MS) lock();
+  else if (me && idle > EMP_IDLE_MS) logout();
+}
 
 function askPin(setup) {
   settingPin = setup;
@@ -215,7 +251,8 @@ function lock() {
   admin = false;
   $("dlg").close();
   $("pinDlg").close();
-  ["cards","monitor","empList","report"].forEach(id => $(id).innerHTML = "");
+  me = selected = null;
+  clearScreens();
   if (location.hash.startsWith("#breaks")) route(); else location.hash = "breaks";
 }
 
@@ -308,7 +345,7 @@ function renderDashboard() {
 function renderEmployees() {
   const q = $("search").value.trim().toLowerCase();
   const rows = db.employees.filter(e => `${e.code} ${e.name} ${e.dept}`.toLowerCase().includes(q)).map(e => `<tr>
-    <td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td><td>${badge(summary(e.uid).status)}</td>
+    <td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td><td>${badge(summary(e.uid).status)}${empHash(e) ? "" : ' <span class="bad">PIN not set</span>'}</td>
     <td><button data-act="open" data-id="${e.uid}">Open Panel</button>
     <button data-act="edit" data-id="${e.uid}">Edit</button>
     <button class="danger" data-act="del" data-id="${e.uid}">Delete</button></td></tr>`);
@@ -316,8 +353,15 @@ function renderEmployees() {
 }
 
 function renderPanel() {
-  if (!db.employees.some(e => e.uid === selected)) selected = db.employees[0]?.uid || null;
-  const options = db.employees.map(e => `<option value="${e.uid}">${esc(e.code)} – ${esc(e.name)}</option>`).join("");
+  if (me && !db.employees.some(e => e.uid === me)) me = null;
+  $("empLogin").hidden = admin || !!me;
+  $("logoutBar").hidden = !me;
+  $("pickBar").hidden = !admin;
+  if (!admin) {
+    selected = me;
+    if (!me) return void ($("panel").innerHTML = "");
+  } else if (!db.employees.some(e => e.uid === selected)) selected = db.employees[0]?.uid || null;
+  const options = (admin ? db.employees : []).map(e => `<option value="${e.uid}">${esc(e.code)} – ${esc(e.name)}</option>`).join("");
   if ($("pick").dataset.html !== options) { $("pick").innerHTML = options; $("pick").dataset.html = options; }
   $("pick").value = selected || "";
   const e = db.employees.find(x => x.uid === selected);
@@ -399,7 +443,7 @@ function route() {
   const [name, id] = location.hash.slice(1).split("/");
   view = VIEWS[name] && (admin || name === "breaks") ? name : "breaks";
   if (!admin && name !== "breaks") history.replaceState(null, "", "#breaks");
-  if (id) selected = id;
+  if (id && admin) selected = id;
   $("title").textContent = VIEWS[view][0];
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "v-" + view));
   document.querySelectorAll("nav a").forEach(a => {
@@ -449,10 +493,14 @@ function openForm(e) {
   $("fCode").value = e?.code || "";
   $("fName").value = e?.name || "";
   $("fDept").value = e?.dept || "";
+  $("fPin").value = "";
+  $("fPin").required = !(e && empHash(e));
+  $("fPin").placeholder = e && empHash(e) ? "Leave blank to keep current PIN" : "";
   $("dlg").showModal();
 }
 
 const ACTIONS = {
+  logout: () => logout(),
   lock: () => admin ? lock() : askPin(!localStorage.getItem(PIN_KEY)),
   closePin: () => $("pinDlg").close(),
   changePin: () => askPin(true),
@@ -508,6 +556,7 @@ document.addEventListener("click", ev => {
   const el = ev.target.closest("[data-act]");
   if (!el || el.disabled || (!admin && ADMIN_ONLY_ACTIONS.includes(el.dataset.act))) return;
   db = Store.load();   // pick up changes made in other tabs
+  if (!admin && ["start","end"].includes(el.dataset.act) && (!me || selected !== me)) return;
   ACTIONS[el.dataset.act](el.dataset.id, el.dataset.key);
 });
 
@@ -522,6 +571,8 @@ $("form").addEventListener("submit", ev => {
   if (editing) {
     const e = db.employees.find(x => x.uid === editing);
     if (e) {
+      const newPin = $("fPin").value ? hashPin($("fPin").value) : empHash(e);
+      e.pin = newPin;
       Object.assign(e, {code, name, dept, demo:false});
       if (e.uid.startsWith("demo")) {   // an edited demo employee becomes a real one
         const uid = "e" + Date.now().toString(36);
@@ -533,10 +584,26 @@ $("form").addEventListener("submit", ev => {
       if (today) Object.assign(today, {code, name, dept});
     }
   } else {
-    db.employees.push({uid:"e" + Date.now().toString(36), code, name, dept});
+    db.employees.push({uid:"e" + Date.now().toString(36), code, name, dept, pin:hashPin($("fPin").value)});
   }
   $("dlg").close();
   commit();
+});
+
+$("empLogin").addEventListener("submit", ev => {
+  ev.preventDefault();
+  db = Store.load();
+  const id = $("loginId").value.trim().toLowerCase();
+  const e = db.employees.find(x => x.code.toLowerCase() === id);
+  if (!e || empHash(e) !== hashPin($("loginPin").value)) {
+    $("loginPin").value = "";
+    return $("loginError").textContent = "Wrong ID or PIN. Ask your admin if you need a new PIN.";
+  }
+  me = selected = e.uid;
+  lastActive = Date.now();
+  $("empLogin").reset();
+  $("loginError").textContent = "";
+  render();
 });
 
 $("pinForm").addEventListener("submit", ev => {
@@ -551,11 +618,12 @@ $("pinForm").addEventListener("submit", ev => {
   $("pinDlg").close();
   const wasAdmin = admin;
   admin = true;
+  me = null;
   lastActive = Date.now();
   if (!wasAdmin) location.hash = "dashboard";
 });
 ["pointerdown","keydown"].forEach(type => document.addEventListener(type, () => {
-  if (admin && Date.now() - lastActive > IDLE_MS) lock();
+  checkIdle();
   lastActive = Date.now();
 }, true));
 
@@ -570,7 +638,7 @@ window.addEventListener("storage", () => { db = Store.load(); render(); });
 $("nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}"><svg viewBox="0 0 24 24"><path d="${v[2]}"/></svg>${v[0]}</a>`).join("");
 $("date").value = dayKey();
 route();
-setInterval(() => admin && Date.now() - lastActive > IDLE_MS ? lock() : render(), 1000);
+setInterval(() => { checkIdle(); render(); }, 1000);
 </script>
 </body>
 </html>
